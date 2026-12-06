@@ -36,7 +36,9 @@ command_pallete = {  # parser  content
     "unset": commands.unset,
     "help": commands.help,
 }
-
+commands.register_legacy(command_pallete)
+#Tab completion + Live syntax Highlighting if `pip install prompt_toolkit`
+read_line = commands.get_line_reader()
 print("MiniShell V1.O")
 print("Type 'help' for commands: ")
 current_color = Fore.WHITE
@@ -45,58 +47,69 @@ while True:
     try:
         commands.report_finished_jobs() # "[1]+  Done  python app.py &"
         cmdlist = []
-        command = input(current_color + f"{os.getcwd()}\\MiniShell:>")
+        # command = input(current_color + f"{os.getcwd()}\\MiniShell:>")
+        # commands.cmd_list.append(command)
+        # with open(history_path, "a") as file:
+        #     file.write(command + "\n")
+        # if "color" in command:
+        #     current_color = utils.color(command)
+        # elif ";" in command:
+        #     command_lines = command.split(";")
+        #     for cmd_text in command_lines:
+        #         cmd_text = cmd_text.strip()
+        #         if cmd_text:
+        #             cmd_text = commands.excute_command(cmd_text)
+        #         parts = cmd_text.split()
+        #         cmd = parts[0].strip()
+        #         function = command_pallete[cmd]
+        #         data = function(cmd_text)
+        #         if data is not None:
+        #             for line in data:
+        #                 print(line)
+        # elif "|" in command:  # piped commands
+        #     pipeline = command.split("|")
+        #     pipe_commands = {
+        #         "cat": utils.cat_pipe,
+        #         "grep": utils.grep_pipe,
+        #         "head": utils.head_pipe,
+        #         "tail": utils.tail_pipe,
+        #         "wc": utils.wc_pipe,
+        #         "sort": utils.sort_pipe,
+        #         "uniq": utils.uniq_pipe,
+        #     }
+        #     returned_data = None
+        #     for cmd_text in pipeline:
+        #         part = cmd_text.split()
+        #         cmd = part[0].strip()
+        #         args = part[1:]
+        #         function = pipe_commands[cmd]
+        #         returned_data = function(args, returned_data)
+        #     commands.display_data(returned_data)
+        # else:  # normal commad
+        #     if command:
+        #         command = commands.execute_command(command)
+        #     part = command.split()
+        #     cmd = part[0]
+        #     args = part[1:]
+        #     if cmd in command_pallete:
+        #         function = command_pallete[cmd]
+        #         data = function(command)
+        #         if data is not None:
+        #             for line in data:
+        #                 print(line)
+        #     else:
+        #         print("Unknown command!")
+        prompt = current_color + f"{os.getcwd()}\\MiniShell:>"
+        command = commands.read_command(prompt, read_line)   # handles multi-line input
+        if not command.strip():
+            continue
         commands.cmd_list.append(command)
         with open(history_path, "a") as file:
             file.write(command + "\n")
-        if "color" in command:
+        if command.split()[0] == "color":        # was: `"color" in command` (matched any line containing the word)
             current_color = utils.color(command)
-        elif ";" in command:
-            command_lines = command.split(";")
-            for cmd_text in command_lines:
-                cmd_text = cmd_text.strip()
-                if cmd_text:
-                    cmd_text = commands.excute_command(cmd_text)
-                parts = cmd_text.split()
-                cmd = parts[0].strip()
-                function = command_pallete[cmd]
-                data = function(cmd_text)
-                if data is not None:
-                    for line in data:
-                        print(line)
-        elif "|" in command:  # piped commands
-            pipeline = command.split("|")
-            pipe_commands = {
-                "cat": utils.cat_pipe,
-                "grep": utils.grep_pipe,
-                "head": utils.head_pipe,
-                "tail": utils.tail_pipe,
-                "wc": utils.wc_pipe,
-                "sort": utils.sort_pipe,
-                "uniq": utils.uniq_pipe,
-            }
-            returned_data = None
-            for cmd_text in pipeline:
-                part = cmd_text.split()
-                cmd = part[0].strip()
-                args = part[1:]
-                function = pipe_commands[cmd]
-                returned_data = function(args, returned_data)
-            commands.display_data(returned_data)
-        else:  # normal commad
-            if command:
-                command = commands.execute_command(command)
-            part = command.split()
-            cmd = part[0]
-            args = part[1:]
-            if cmd in command_pallete:
-                function = command_pallete[cmd]
-                data = function(command)
-                if data is not None:
-                    for line in data:
-                        print(line)
-            else:
-                print("Unknown command!")
+        else:
+            commands.run_script(command)
 
     except KeyboardInterrupt:               #Ctrl+C no longer kill the shell
         print()

@@ -1,0 +1,36 @@
+pwd          - Show current directory 
+ls           - List files & folders
+cd           - Change directory
+mkdir        - Make directory
+rmdir        - Remove an empty directory
+touch        - Create an empty files
+rm           - Remove a file
+cat          - Display  file content.
+echo         - Print text / Write to file
+mv           - Move or Rename a file
+cp           - Copy a file
+history      - Show command history
+clear        - Clear the screen
+help         - Show help
+exit         - Exit Minishell
+
+--- MiniShell V2 ---
+cmd1 && cmd2 / cmd1 || cmd2   - Run cmd2 only if cmd1 succeeds / fails
+cmd1 ; cmd2                   - Run both, one after another
+cmd1 | cmd2                   - Pipe output of cmd1 into cmd2 (cat grep head tail wc sort uniq)
+cmd > f / cmd >> f / cmd < f  - Redirect output (overwrite / append) or input
+echo $(pwd)                   - Command substitution
+echo $((2+3*4))               - Arithmetic
+$?  $HOME  $USER  $PATH  ${X} - Variables ($? = exit status of the last command)
+X=5                           - Set a shell variable;  export X  to pass it to programs
+'single'  "double"  \x        - Quoting and escapes
+python app.py &               - Run in the background
+jobs / fg [%n] / bg [%n]      - List jobs / bring to foreground / resume a stopped job
+kill [-9] %n | pid            - Stop a job or process
+alias ll="ls -la" / unalias   - Command aliases
+name() { echo $1; }           - Shell functions ($1 $2 $# $@, return N)
+if / for / while / until      - Control flow (multi-line input is supported)
+test / [ -f file ]            - Conditions: -e -f -d -z -n = != -eq -ne -lt -gt -le -ge
+source file                   - Run a script file
+true / false / sleep N        - Helpers
+TAB                           - Autocomplete commands, paths and $variables
