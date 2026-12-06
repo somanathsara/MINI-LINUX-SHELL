@@ -762,3 +762,5 @@ echo "hello?
 cla
 cls
 exit
+ls
+exit

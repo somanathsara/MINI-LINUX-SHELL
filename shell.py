@@ -43,7 +43,6 @@ current_color = Fore.WHITE
 
 while True:
     try:
-        commands.report_finished_jobs() # "[1]+  Done  python app.py &"
         cmdlist = []
         command = input(current_color + f"{os.getcwd()}\\MiniShell:>")
         commands.cmd_list.append(command)
