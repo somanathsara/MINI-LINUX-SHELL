@@ -7,45 +7,48 @@ import commands
 SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
 history_path = os.path.join(SHELL_DIR, "history.txt")
 help_path = os.path.join(SHELL_DIR, "help.txt")
+
+command_pallete = {  # parser  content
+    "exit": commands.exit,
+    "cls": commands.clear,
+    "clear": commands.clear,
+    "history": commands.history,
+    "pwd": commands.pwd,
+    "mkdir": commands.mkdir,
+    "rmdir": commands.rmdir,
+    "cd": commands.cd,
+    "ls": commands.ls,
+    "touch": commands.touch,
+    "rm": commands.Remove,
+    "cat": commands.cat,
+    "echo": commands.echo,
+    "mv": commands.move,
+    "cp": commands.copy,
+    "tree": commands.tree,
+    "find": commands.find,
+    "grep": commands.grep,
+    "head": commands.head,
+    "tail": commands.tail,
+    "wc": commands.wc,
+    "sort": commands.sorting,
+    "set": commands.set,
+    "env": commands.env,
+    "unset": commands.unset,
+    "help": commands.help,
+}
+
 print("MiniShell V1.O")
 print("Type 'help' for commands: ")
-global current_color
 current_color = Fore.WHITE
-cmdlist = []
+
 while True:
     try:
+        commands.report_finished_jobs() # "[1]+  Done  python app.py &"
+        cmdlist = []
         command = input(current_color + f"{os.getcwd()}\\MiniShell:>")
         commands.cmd_list.append(command)
         with open(history_path, "a") as file:
             file.write(command + "\n")
-        command_pallete = {  # parser  content
-            "exit": commands.exit,
-            "cls": commands.clear,
-            "clear": commands.clear,
-            "history": commands.history,
-            "pwd": commands.pwd,
-            "mkdir": commands.mkdir,
-            "rmdir": commands.rmdir,
-            "cd": commands.cd,
-            "ls": commands.ls,
-            "touch": commands.touch,
-            "rm": commands.Remove,
-            "cat": commands.cat,
-            "echo": commands.echo,
-            "mv": commands.move,
-            "cp": commands.copy,
-            "tree": commands.tree,
-            "find": commands.find,
-            "grep": commands.grep,
-            "head": commands.head,
-            "tail": commands.tail,
-            "wc": commands.wc,
-            "sort": commands.sorting,
-            "set": commands.set,
-            "env": commands.env,
-            "unset": commands.unset,
-            "help" : commands.help
-        }
         if "color" in command:
             current_color = utils.color(command)
         elif ";" in command:
@@ -94,5 +97,12 @@ while True:
                         print(line)
             else:
                 print("Unknown command!")
+
+    except KeyboardInterrupt:               #Ctrl+C no longer kill the shell
+        print()
+        commands.STATE.status = 130
+    except EOFError:                        #Ctrl+D
+        print()
+        commands.exit("exit")
     except Exception as e:
         print(e)

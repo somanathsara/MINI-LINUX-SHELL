@@ -751,3 +751,14 @@ cl
 cl
 cls
 exit
+cls
+tree
+cls
+exit
+color red
+color blue
+hello
+echo "hello?
+cla
+cls
+exit
