@@ -763,43 +763,4 @@ cla
 cls
 exit
 ls
-cls
-color blue
-cls
-cls
-cls
-npm
-cls
-ls
-cls
-whoami
-ls
-cls
-color white
-cls
-ps
-psaux
-ls
-cd shell.py
-cls
 exit
-cls
-cls
-python shell.py
-cls
-ls
-cls
-exit
-exit
-cls
-echo one && echo two
-false || echo fallback
-true || echo Ram
-false && echo NEVER
-true && false || echo recovered
-false
-echo $?
-nosuchcmd
-echo $?
-bg
-$HOME
