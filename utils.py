@@ -1,8 +1,14 @@
 import os,sys,commands
 from colorama import Fore, init, Back
-SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+
+if getattr(sys, "frozen", False):
+    SHELL_DIR = os.path.dirname(sys.executable)
+else:
+    SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+
 history_path = os.path.join(SHELL_DIR, "history.txt")
 help_path = os.path.join(SHELL_DIR, "help.txt")
+
 def grep_redirection(command):
     part = command.split(">")
     left = part[0].strip()

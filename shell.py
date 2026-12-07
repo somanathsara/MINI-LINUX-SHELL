@@ -4,7 +4,12 @@ import glob
 import utils
 import commands
 
-SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    SHELL_DIR = os.path.dirname(sys.executable)
+else:
+    SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
 history_path = os.path.join(SHELL_DIR, "history.txt")
 help_path = os.path.join(SHELL_DIR, "help.txt")
 
@@ -37,7 +42,7 @@ command_pallete = {  # parser  content
     "help": commands.help,
 }
 commands.register_legacy(command_pallete)
-#Tab completion + Live syntax Highlighting if `pip install prompt_toolkit`
+# Tab completion + Live syntax Highlighting if `pip install prompt_toolkit`
 read_line = commands.get_line_reader()
 print("MiniShell V1.O")
 print("Type 'help' for commands: ")
@@ -46,22 +51,24 @@ current_color = Fore.WHITE
 while True:
     try:
         cmdlist = []
-        prompt = current_color + f"{os.getcwd()}\\MiniShell:>"
-        command = commands.read_command(prompt, read_line)   # handles multi-line input
+        prompt = current_color + f"{os.getcwd()}\\:>"
+        command = commands.read_command(prompt, read_line)  # handles multi-line input
         if not command.strip():
             continue
         commands.cmd_list.append(command)
         with open(history_path, "a") as file:
             file.write(command + "\n")
-        if command.split()[0] == "color":        # was: `"color" in command` (matched any line containing the word)
+        if (
+            command.split()[0] == "color"
+        ):  # was: `"color" in command` (matched any line containing the word)
             current_color = utils.color(command)
         else:
             commands.run_script(command)
 
-    except KeyboardInterrupt:               #Ctrl+C no longer kill the shell
+    except KeyboardInterrupt:  # Ctrl+C no longer kill the shell
         print()
         commands.STATE.status = 130
-    except EOFError:                        #Ctrl+D
+    except EOFError:  # Ctrl+D
         print()
         commands.exit("exit")
     except Exception as e:

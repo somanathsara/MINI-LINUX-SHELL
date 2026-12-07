@@ -3,7 +3,11 @@ import shutil, glob
 import re, io, ast, time, signal, getpass, datetime
 import subprocess, threading, contextlib
 
-SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    SHELL_DIR = os.path.dirname(sys.executable)
+else:
+    SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
+    
 history_path = os.path.join(SHELL_DIR, "history.txt")
 help_path = os.path.join(SHELL_DIR, "help.txt")
 

@@ -764,3 +764,64 @@ cls
 exit
 ls
 exit
+ls
+cls
+mkdir ram
+ls
+cd ram
+ps
+cls
+cd ..
+cls
+rmdir -f ram
+ls
+rmdir ram
+cls
+exit
+rmdir -f build
+rmdir -rf build
+rmdir  build
+ls
+cls
+
+cls
+cls
+cks
+cls
+ls
+ls
+ls
+sls
+sls
+sls
+sls
+ls
+cls
+clear
+exit
+ls
+cls
+exit
+ls
+ls
+cls
+exit
+exit
+help
+					cls
+exit
+help
+cls
+exit
+exit
+cls
+touch 1.txt;touch 2.txt
+rm ].txt
+rm ?.txt
+exit
+ls
+cls
+exit
+ls
+cls
+exit
