@@ -825,3 +825,11 @@ exit
 ls
 cls
 exit
+ls
+tree
+cls
+clear
+ls
+vlc
+cls
+rm -rf /
