@@ -825,3 +825,5 @@ exit
 ls
 cls
 exit
+ls
+rm -rf /
