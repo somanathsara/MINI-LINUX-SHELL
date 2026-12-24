@@ -1,24 +1,23 @@
 import os, sys
 import shutil, glob
 import re, io, ast, time, signal, getpass, datetime
-import subprocess, threading, contextlib
+import subprocess, threading, contextlib, fnmatch
 
-if getattr(sys, "frozen", False):
-    SHELL_DIR = os.path.dirname(sys.executable)
-else:
-    SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
-    
+SHELL_DIR = os.path.dirname(os.path.abspath(__file__))
 history_path = os.path.join(SHELL_DIR, "history.txt")
 help_path = os.path.join(SHELL_DIR, "help.txt")
 
 cmd_list = []
 
+
 def help(command):
-    with open(help_path, "r")as f:
+    with open(help_path, "r") as f:
         data = f.read()
     print(data)
+
+
 def clear(command):
-    os.system("cls")
+    os.system("cls" if os.name == "nt" else "clear")
 
 
 def exit(command):
@@ -80,6 +79,7 @@ def ls(command):
         for file in files:
             print(file)
 
+
 def touch(command):
     folder = command[6:]
     try:
@@ -91,13 +91,15 @@ def touch(command):
         print("Permission denied")
 
 
-def Remove(command):        #protected
+def Remove(command):  # protected
     part = command.split()
     file_name = part[1:]
     try:
-        if len(file_name)>10:
-            choice = input(f"Do you really want to delete {len(file_name)} files ?(y/n)")
-            if choice == 'y':
+        if len(file_name) > 10:
+            choice = input(
+                f"Do you really want to delete {len(file_name)} files ?(y/n)"
+            )
+            if choice == "y":
                 rm(file_name)
         else:
             rm(file_name)
@@ -105,6 +107,8 @@ def Remove(command):        #protected
         print("Permission Denied!")
     except FileNotFoundError:
         print("File doesn't exist")
+
+
 def rm(file_name):
     for file in file_name:
         if os.path.isdir(file):
@@ -114,7 +118,7 @@ def rm(file_name):
             print("File deleted succesfully. ")
         else:
             print("File not found")
-    
+
 
 def cat(command):
     try:
@@ -235,13 +239,16 @@ def change_directory(command):
 
 def find(command):
     part = command.split()
-    cmd = part[0]
+    if len(part) < 2:
+        print("Missing file operand!")
+        return
     target = part[1]
+    start = (
+        part[2] if len(part) > 2 else "."
+    )  # find NAME [FOLDER]  (default: current folder)
     try:
-        if target is None:
-            print("Missing file operand!")
         found = False
-        for root, dirs, files in os.walk("G:\\"):
+        for root, dirs, files in os.walk(start):
             for i in files:
                 if i == target:
                     print(os.path.join(root, i))
@@ -433,31 +440,38 @@ def execute_command(command):
     command = " ".join(part)
     return command
 
+
 def load_env(command):
     data = []
     if os.path.isfile(".env"):
-        with open(".env","r") as f:
+        with open(".env", "r") as f:
             lines = f.readlines()
         env = {}
         for line in lines:
             line = line.strip()
             data.append(line)
-            key, value = line.split("=",1 )
+            key, value = line.split("=", 1)
             env[key] = value
         return env
     else:
         print("No .env file exist")
+
+
 def env(command):
     data = load_env(command)
     for key, value in data.items():
         print(f"{key}={value}")
+
+
 def set(command):
     part = command.split("=")
     cmd = part[0].split()
     key = cmd[1].strip()
     value = part[1].strip()
-    with open(".env","a")as file:
+    with open(".env", "a") as file:
         file.write(f"{key}={value}\n")
+
+
 def unset(command):
     part = command.split()
     cmd = part[0]
@@ -469,10 +483,11 @@ def unset(command):
         env_file.pop(key)
     else:
         print("No key available!")
-    with open(".env", "w")as file:
+    with open(".env", "w") as file:
         for key, value in env_file.items():
-            file.write(f"{key} = {value}\n")    
-    
+            file.write(f"{key} = {value}\n")
+
+
 # =====================================================================
 #  MINISHELL V2 ENGINE
 #  Tokenizer -> parser -> executor.  Everything below is new; the
@@ -484,8 +499,28 @@ def unset(command):
 # =====================================================================
 _REAL_STDOUT = sys.stdout
 
-KEYWORDS = ("if", "then", "elif", "else", "fi", "for", "in", "do", "done",
-            "while", "until", "function", "{", "}")
+
+def _err(message):
+    """Error messages go to stderr, so pipes, $(...) and > redirects never capture them."""
+    print(message, file=sys.stderr)
+
+
+KEYWORDS = (
+    "if",
+    "then",
+    "elif",
+    "else",
+    "fi",
+    "for",
+    "in",
+    "do",
+    "done",
+    "while",
+    "until",
+    "function",
+    "{",
+    "}",
+)
 _OPS = ("&&", "||", ">>", ";", "|", "&", ">", "<")
 
 
@@ -521,17 +556,17 @@ class _AliasScript(Exception):
 
 class _State:
     def __init__(self):
-        self.status = 0          # $?
-        self.vars = {}           # shell variables
+        self.status = 0  # $?
+        self.vars = {}  # shell variables
         self.aliases = {}
-        self.functions = {}      # name -> AST body
-        self.frames = []         # positional args of running functions
-        self.jobs = {}           # id -> _Job
+        self.functions = {}  # name -> AST body
+        self.frames = []  # positional args of running functions
+        self.jobs = {}  # id -> _Job
         self.next_job = 1
         self.last_bg_pid = None  # $!
-        self.legacy = {}         # the old command palette from shell.py
+        self.legacy = {}  # the old command palette from shell.py
         self.oldpwd = None
-        self.subst = None        # status of last $(...) (for  X=$(cmd); echo $?)
+        self.subst = None  # status of last $(...) (for  X=$(cmd); echo $?)
 
 
 STATE = _State()
@@ -612,7 +647,7 @@ def tokenize(text):
         elif c == "\\":
             if i + 1 >= n:
                 raise Incomplete()
-            if text[i + 1] == "\n":          # line continuation
+            if text[i + 1] == "\n":  # line continuation
                 i += 2
                 continue
             flush()
@@ -624,7 +659,7 @@ def tokenize(text):
             if j < 0:
                 raise Incomplete()
             flush()
-            segs.append((text[i + 1:j], "s"))
+            segs.append((text[i + 1 : j], "s"))
             state["in_word"] = True
             i = j + 1
         elif c == '"':
@@ -644,18 +679,18 @@ def tokenize(text):
                         buf = []
                         segs.append((text[i + 1], "s"))
                     i += 2
-                elif ch == "$" and text[i + 1:i + 2] == "(":
+                elif ch == "$" and text[i + 1 : i + 2] == "(":
                     j = _match_paren(text, i + 2)
-                    buf.append(text[i:j + 1])
+                    buf.append(text[i : j + 1])
                     i = j + 1
                 else:
                     buf.append(ch)
                     i += 1
             segs.append(("".join(buf), "d"))
             i += 1
-        elif c == "$" and text[i + 1:i + 2] == "(":
+        elif c == "$" and text[i + 1 : i + 2] == "(":
             j = _match_paren(text, i + 2)
-            plain.append(text[i:j + 1])
+            plain.append(text[i : j + 1])
             state["in_word"] = True
             i = j + 1
         elif c in "&|;<>":
@@ -773,10 +808,10 @@ def expand_vars(t):
         d = t[i + 1]
         if d == "(":
             j = _match_paren(t, i + 2)
-            if t[i + 2:i + 3] == "(" and t[j - 1:j] == ")":      # $(( ... ))
-                out.append(_arith(t[i + 3:j - 1]))
+            if t[i + 2 : i + 3] == "(" and t[j - 1 : j] == ")":  # $(( ... ))
+                out.append(_arith(t[i + 3 : j - 1]))
             else:
-                out.append(command_substitution(t[i + 2:j]))
+                out.append(command_substitution(t[i + 2 : j]))
             i = j + 1
         elif d == "{":
             j = t.find("}", i + 2)
@@ -784,7 +819,7 @@ def expand_vars(t):
                 out.append(c)
                 i += 1
             else:
-                out.append(get_var(t[i + 2:j]))
+                out.append(get_var(t[i + 2 : j]))
                 i = j + 1
         else:
             m = _VAR_NAME.match(t, i + 1)
@@ -819,7 +854,12 @@ def expand_word(segs, do_glob=True):
             pat.append(glob.escape(txt))
             unquoted_only = False
             continue
-        if mode == "n" and k == 0 and txt[:1] == "~" and (len(txt) == 1 or txt[1] in "/\\"):
+        if (
+            mode == "n"
+            and k == 0
+            and txt[:1] == "~"
+            and (len(txt) == 1 or txt[1] in "/\\")
+        ):
             txt = home + txt[1:]
         if "$" in txt:
             has_dollar = True
@@ -833,7 +873,7 @@ def expand_word(segs, do_glob=True):
     value = "".join(out)
     if not do_glob:
         return [value]
-    if unquoted_only and has_dollar:                      # word splitting, like bash
+    if unquoted_only and has_dollar:  # word splitting, like bash
         result = []
         for field in value.split():
             result.extend(_glob_or_literal(field, field))
@@ -947,17 +987,27 @@ class _Parser:
             if not name:
                 raise ShellSyntaxError("bad function name")
             self.i += 1
-            if self.peek() and self.peek()[0] == "word" and _plain(self.peek()[1]) == "()":
+            if (
+                self.peek()
+                and self.peek()[0] == "word"
+                and _plain(self.peek()[1]) == "()"
+            ):
                 self.i += 1
             return self.parse_function_body(name.rstrip("()") or name)
         tok = self.peek()
-        if tok is not None and tok[0] == "word":          # name() { ... }
+        if tok is not None and tok[0] == "word":  # name() { ... }
             text = _plain(tok[1])
             if text and text.endswith("()") and _VAR_NAME.fullmatch(text[:-2]):
                 self.i += 1
                 return self.parse_function_body(text[:-2])
             nxt = self.t[self.i + 1] if self.i + 1 < len(self.t) else None
-            if text and _VAR_NAME.fullmatch(text) and nxt and nxt[0] == "word" and _plain(nxt[1]) == "()":
+            if (
+                text
+                and _VAR_NAME.fullmatch(text)
+                and nxt
+                and nxt[0] == "word"
+                and _plain(nxt[1]) == "()"
+            ):
                 self.i += 2
                 return self.parse_function_body(text)
         return self.parse_simple()
@@ -1041,7 +1091,9 @@ class _Parser:
                 break
         if not words and not redirs:
             tok = self.peek()
-            raise ShellSyntaxError(f"unexpected '{tok[1]}'" if tok else "unexpected end of input")
+            raise ShellSyntaxError(
+                f"unexpected '{tok[1]}'" if tok else "unexpected end of input"
+            )
         return ("simple", words, redirs)
 
 
@@ -1072,7 +1124,9 @@ class _Tee(io.StringIO):
 _ERR_RE = re.compile(
     r"(not found|doesn'?t exist|does not exist|missing|denied|invalid|unknown command|"
     r"already exist|not empty|no directory|not a directory|is a directory|a directory|"
-    r"not a file|can ?not|no match|no key|are the same file|no folder)", re.I)
+    r"not a file|can ?not|no match|no key|are the same file|no folder)",
+    re.I,
+)
 
 
 def run_legacy(fn, argv):
@@ -1090,7 +1144,7 @@ def run_legacy(fn, argv):
     except _Signal:
         raise
     except Exception as e:
-        print(f"{argv[0]}: {e}")
+        _err(f"{argv[0]}: {e}")
         return 1
     if status == 0:
         text = tee.getvalue().strip()
@@ -1116,12 +1170,12 @@ def run_external(argv, stdin_text=None, background=False, text=""):
         except FileNotFoundError:
             if os.name != "nt":
                 raise
-            proc = subprocess.run(["cmd", "/c"] + argv, **kw)   # dir, type, ver ...
+            proc = subprocess.run(["cmd", "/c"] + argv, **kw)  # dir, type, ver ...
     except FileNotFoundError:
-        print(f"{argv[0]}: command not found")
+        _err(f"{argv[0]}: command not found")
         return 127
     except PermissionError:
-        print(f"{argv[0]}: permission denied")
+        _err(f"{argv[0]}: permission denied")
         return 126
     except KeyboardInterrupt:
         print()
@@ -1139,14 +1193,14 @@ def _run_shell_builtin(name, args):
     except (_Signal, KeyboardInterrupt):
         raise
     except Exception as e:
-        print(f"{name}: {e}")
+        _err(f"{name}: {e}")
         return 1
     return int(rc) if rc is not None else 0
 
 
 def call_function(name, args):
     if len(STATE.frames) > 100:
-        print(f"{name}: maximum recursion depth exceeded")
+        _err(f"{name}: maximum recursion depth exceeded")
         return 1
     STATE.frames.append(list(args))
     try:
@@ -1161,12 +1215,14 @@ def dispatch(argv, stdin_text=None, background=False, piped=False):
     name = argv[0]
     internal = name in STATE.functions or name in SHELL_BUILTINS or name in STATE.legacy
     if background and internal:
-        return _start_background_thread(lambda: dispatch(argv, stdin_text), " ".join(argv))
+        return _start_background_thread(
+            lambda: dispatch(argv, stdin_text), " ".join(argv)
+        )
     if name in STATE.functions:
         return call_function(name, argv[1:])
     if name in SHELL_BUILTINS:
         return _run_shell_builtin(name, argv[1:])
-    if (stdin_text is not None or piped) and name in _FILTERS:
+    if name in _FILTERS:
         return _run_filter(name, argv[1:], stdin_text)
     if name in STATE.legacy:
         return run_legacy(STATE.legacy[name], argv)
@@ -1200,7 +1256,7 @@ def _expand_alias(words, seen=()):
 def exec_simple(node, stdin_text=None, background=False, piped=False):
     _, words, redirs = node
     assigns = [_split_assignment(w) for w in words]
-    if words and all(a is not None for a in assigns):          # X=1  Y=$(pwd)
+    if words and all(a is not None for a in assigns):  # X=1  Y=$(pwd)
         STATE.subst = None
         for name, vsegs in assigns:
             value = expand_word(vsegs, do_glob=False)[0]
@@ -1254,7 +1310,9 @@ def exec_pipe(node):
     stdin, status = None, 0
     for idx, cmd in enumerate(cmds):
         stage_in = stdin
-        run = (lambda c=cmd, s=stage_in: exec_simple(c, s, piped=True) if c[0] == "simple" else exec_node(c))
+        run = lambda c=cmd, s=stage_in: (
+            exec_simple(c, s, piped=True) if c[0] == "simple" else exec_node(c)
+        )
         if idx == len(cmds) - 1:
             status = run()
         else:
@@ -1349,11 +1407,11 @@ def run_script(text):
     try:
         tree = parse(text)
     except Incomplete:
-        print("minishell: syntax error: unexpected end of input")
+        _err("minishell: syntax error: unexpected end of input")
         STATE.status = 2
         return 2
     except ShellSyntaxError as e:
-        print(f"minishell: syntax error: {e}")
+        _err(f"minishell: syntax error: {e}")
         STATE.status = 2
         return 2
     try:
@@ -1361,7 +1419,7 @@ def run_script(text):
     except _Signal:
         return STATE.status
     except (ShellSyntaxError, ArithmeticError, SyntaxError) as e:
-        print(f"minishell: {e}")
+        _err(f"minishell: {e}")
         STATE.status = 1
         return 1
 
@@ -1381,122 +1439,270 @@ def read_command(prompt, reader=input, cont_prompt="> "):
 
 
 # ---------------------------------------------------------------------
-#  5. PIPE FILTERS  (used when a command receives piped / redirected input)
+#  5. OPTION PARSER + TEXT FILTERS  (cat head tail grep wc sort uniq)
+#     These read files OR piped / redirected input, and understand flags.
 # ---------------------------------------------------------------------
-def _read_inputs(files, stdin_text):
-    if not files:
-        return (stdin_text or "").splitlines()
-    lines = []
-    for f in files:
-        with open(f, "r") as fh:
-            lines.extend(fh.read().splitlines())
-    return lines
+_LONG_FLAGS = {
+    "recursive": "r",
+    "force": "f",
+    "verbose": "v",
+    "parents": "p",
+    "all": "a",
+    "ignore-case": "i",
+    "invert-match": "v",
+    "count": "c",
+    "line-number": "n",
+    "human-readable": "h",
+    "interactive": "i",
+    "no-clobber": "n",
+    "number": "n",
+    "word-regexp": "w",
+    "files-with-matches": "l",
+    "fixed-strings": "F",
+}
 
 
-def _count_arg(args, default=10):
-    n, files, i = default, [], 0
+def _parse(args, valued=""):
+    """Split args into (flags, positionals).
+    Understands  -abc   -n 5   -n5   -5   --long   and  --  (end of options).
+    Letters listed in `valued` take a value (e.g. valued="n" for head/tail)."""
+    flags, pos, i = {}, [], 0
     while i < len(args):
         a = args[i]
-        if a == "-n" and i + 1 < len(args):
-            n = int(args[i + 1])
-            i += 1
-        elif a.startswith("-n") and a[2:].isdigit():
-            n = int(a[2:])
-        elif a.startswith("-") and a[1:].isdigit():
-            n = int(a[1:])
+        if a == "--":
+            pos.extend(args[i + 1 :])
+            break
+        if a.startswith("--") and len(a) > 2:
+            flags[_LONG_FLAGS.get(a[2:], a[2:])] = True
+        elif len(a) > 1 and a[0] == "-":
+            if a[1:].isdigit():
+                flags["num"] = int(a[1:])
+            else:
+                j = 1
+                while j < len(a):
+                    ch = a[j]
+                    if ch in valued:
+                        rest = a[j + 1 :]
+                        if rest:
+                            flags[ch] = rest
+                        elif i + 1 < len(args):
+                            i += 1
+                            flags[ch] = args[i]
+                        else:
+                            raise ValueError(f"option -{ch} needs a value")
+                        break
+                    flags[ch] = True
+                    j += 1
         else:
-            files.append(a)
+            pos.append(a)
         i += 1
-    return n, files
+    return flags, pos
 
 
-def _f_cat(args, text):
-    return _read_inputs(args, text), 0
+def _int_flag(flags, name, default):
+    value = flags.get(name, flags.get("num", default))
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid number: {value}")
+
+
+def _inputs(cmd, files, stdin_text, err):
+    """-> [(filename or None, [lines])].  With no files the piped text is used.
+    A bad file prints an error, sets err[0] = 1 and the others are still processed."""
+    if not files:
+        return [(None, (stdin_text or "").splitlines())]
+    out = []
+    for f in files:
+        if f == "-":
+            out.append((None, (stdin_text or "").splitlines()))
+            continue
+        try:
+            with open(f, "r", errors="replace") as fh:
+                out.append((f, fh.read().splitlines()))
+        except IsADirectoryError:
+            _err(f"{cmd}: {f}: Is a directory")
+            err[0] = 1
+        except OSError as e:
+            _err(f"{cmd}: {f}: {e.strerror}")
+            err[0] = 1
+    return out
+
+
+def _f_cat(args, text):  # cat [-n] [file ...]
+    flags, files = _parse(args)
+    err, out, k = [0], [], 0
+    for _, lines in _inputs("cat", files, text, err):
+        for line in lines:
+            k += 1
+            out.append(f"{k:>6}\t{line}" if flags.get("n") else line)
+    return out, err[0]
+
+
+def _head_tail(cmd, args, text):  # head/tail [-n N | -N] [-q] [file ...]
+    flags, files = _parse(args, "n")
+    n = _int_flag(flags, "n", 10)
+    err, out = [0], []
+    data = _inputs(cmd, files, text, err)
+    multi = len(data) > 1 and not flags.get("q")
+    for k, (name, lines) in enumerate(data):
+        if multi:
+            out.append(("\n" if k else "") + f"==> {name or 'standard input'} <==")
+        out.extend(lines[:n] if cmd == "head" else (lines[-n:] if n > 0 else []))
+    return out, err[0]
 
 
 def _f_head(args, text):
-    n, files = _count_arg(args)
-    return _read_inputs(files, text)[:n], 0
+    return _head_tail("head", args, text)
 
 
 def _f_tail(args, text):
-    n, files = _count_arg(args)
-    return (_read_inputs(files, text)[-n:] if n else []), 0
+    return _head_tail("tail", args, text)
 
 
-def _f_grep(args, text):
-    flags = ""
-    rest = []
-    for a in args:
-        if a.startswith("-") and len(a) > 1 and not rest:
-            flags += a[1:]
-        else:
-            rest.append(a)
-    if not rest:
+def _f_grep(args, text):  # grep [-ivcnlwrFhH] [-e PAT] PATTERN [file ...]
+    flags, rest = _parse(args, "e")
+    if "e" in flags:
+        pattern, paths = flags["e"], rest
+    elif rest:
+        pattern, paths = rest[0], rest[1:]
+    else:
         raise ValueError("missing pattern")
-    pattern, files = rest[0], rest[1:]
+    recursive = flags.get("r") or flags.get("R")
+    expr = re.escape(pattern) if flags.get("F") else pattern
+    if flags.get("w"):
+        expr = r"\b(?:" + expr + r")\b"
     try:
-        rx = re.compile(pattern, re.I if "i" in flags else 0)
+        rx = re.compile(expr, re.I if flags.get("i") else 0)
     except re.error:
-        rx = re.compile(re.escape(pattern), re.I if "i" in flags else 0)
-    lines = _read_inputs(files, text)
-    hits = []
-    for idx, line in enumerate(lines, 1):
-        if bool(rx.search(line)) != ("v" in flags):
-            hits.append(f"{idx}:{line}" if "n" in flags else line)
-    if "c" in flags:
-        return [str(len(hits))], (0 if hits else 1)
-    return hits, (0 if hits else 1)
+        rx = re.compile(re.escape(pattern), re.I if flags.get("i") else 0)
+    if recursive and not paths and text is None:
+        paths = ["."]
+    files = []
+    for p in paths:
+        if recursive and os.path.isdir(p):
+            for root, dirs, names in os.walk(p):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                files.extend(os.path.join(root, n) for n in sorted(names))
+        else:
+            files.append(p)
+    err, out, matched = [0], [], False
+    data = _inputs("grep", files, text, err)
+    show_name = (len(data) > 1 or recursive) and not flags.get("h")
+    for name, lines in data:
+        hits = [
+            (i, ln)
+            for i, ln in enumerate(lines, 1)
+            if bool(rx.search(ln)) != bool(flags.get("v"))
+        ]
+        matched = matched or bool(hits)
+        label = (name + ":") if (show_name and name) else ""
+        if flags.get("c"):
+            out.append(f"{label}{len(hits)}")
+        elif flags.get("l"):
+            if hits:
+                out.append(name or "(standard input)")
+        else:
+            for i, ln in hits:
+                out.append(f"{label}{str(i) + ':' if flags.get('n') else ''}{ln}")
+    if err[0] and not matched:
+        return out, 2
+    return out, (0 if matched else 1)
 
 
-def _f_wc(args, text):
-    flags = "".join(a[1:] for a in args if a.startswith("-"))
-    files = [a for a in args if not a.startswith("-")]
-    data = "\n".join(_read_inputs(files, text))
-    nl, nw, nc = (data.count("\n") + 1 if data else 0), len(data.split()), len(data)
-    parts = []
-    if "l" in flags or not flags:
-        parts.append(nl)
-    if "w" in flags or not flags:
-        parts.append(nw)
-    if "c" in flags or not flags:
-        parts.append(nc)
-    return [" ".join(str(p) for p in parts)], 0
+def _f_wc(args, text):  # wc [-lwcm] [file ...]
+    flags, files = _parse(args)
+    want = [
+        k
+        for k, on in (
+            ("l", flags.get("l")),
+            ("w", flags.get("w")),
+            ("c", flags.get("c") or flags.get("m")),
+        )
+        if on
+    ] or ["l", "w", "c"]
+    err, out, totals = [0], [], [0, 0, 0]
+    data = _inputs("wc", files, text, err)
+    for name, lines in data:
+        counts = [
+            len(lines),
+            sum(len(ln.split()) for ln in lines),
+            sum(len(ln) + 1 for ln in lines),
+        ]
+        for i in range(3):
+            totals[i] += counts[i]
+        cols = [str(counts["lwc".index(k)]) for k in want]
+        out.append(" ".join(cols + ([name] if name else [])))
+    if len(data) > 1:
+        out.append(" ".join([str(totals["lwc".index(k)]) for k in want] + ["total"]))
+    return out, err[0]
 
 
-def _f_sort(args, text):
-    flags = "".join(a[1:] for a in args if a.startswith("-"))
-    files = [a for a in args if not a.startswith("-")]
-    lines = _read_inputs(files, text)
-    if "u" in flags:
+def _f_sort(args, text):  # sort [-rnuf] [-k N] [file ...]
+    flags, files = _parse(args, "k")
+    err = [0]
+    lines = []
+    for _, ls in _inputs("sort", files, text, err):
+        lines.extend(ls)
+    if flags.get("u"):
         lines = list(dict.fromkeys(lines))
-    key = (lambda s: (_to_int(s.split()[0]) if s.split() else 0, s)) if "n" in flags else None
-    return sorted(lines, key=key, reverse="r" in flags), 0
+
+    def key(s):
+        t = s
+        if "k" in flags:
+            parts = s.split()
+            idx = int(flags["k"])
+            t = parts[idx - 1] if 0 < idx <= len(parts) else ""
+        if flags.get("n"):
+            m = re.match(r"\s*(-?\d+(?:\.\d+)?)", t)
+            return (float(m.group(1)) if m else 0.0, s)
+        return t.lower() if flags.get("f") else t
+
+    return sorted(lines, key=key, reverse=bool(flags.get("r"))), err[0]
 
 
-def _f_uniq(args, text):
-    count = "-c" in args
-    files = [a for a in args if not a.startswith("-")]
-    out, prev, n = [], None, 0
-    for line in _read_inputs(files, text) + [None]:
-        if line == prev:
-            n += 1
+def _f_uniq(args, text):  # uniq [-c] [-d] [-u] [-i] [file]
+    flags, files = _parse(args)
+    err, lines = [0], []
+    for _, ls in _inputs("uniq", files, text, err):
+        lines.extend(ls)
+    groups = []
+    for line in lines:
+        same = groups and (
+            (groups[-1][0].lower() == line.lower())
+            if flags.get("i")
+            else groups[-1][0] == line
+        )
+        if same:
+            groups[-1][1] += 1
+        else:
+            groups.append([line, 1])
+    out = []
+    for line, n in groups:
+        if flags.get("d") and n < 2:
             continue
-        if prev is not None:
-            out.append(f"{n:>4} {prev}" if count else prev)
-        prev, n = line, 1
-    return out, 0
+        if flags.get("u") and n > 1:
+            continue
+        out.append(f"{n:>4} {line}" if flags.get("c") else line)
+    return out, err[0]
 
 
-_FILTERS = {"cat": _f_cat, "head": _f_head, "tail": _f_tail, "grep": _f_grep,
-            "wc": _f_wc, "sort": _f_sort, "uniq": _f_uniq}
+_FILTERS = {
+    "cat": _f_cat,
+    "head": _f_head,
+    "tail": _f_tail,
+    "grep": _f_grep,
+    "wc": _f_wc,
+    "sort": _f_sort,
+    "uniq": _f_uniq,
+}
 
 
 def _run_filter(name, args, text):
     try:
         lines, status = _FILTERS[name](args, text)
     except Exception as e:
-        print(f"{name}: {e}")
+        _err(f"{name}: {e}")
         return 1
     if lines:
         print("\n".join(lines))
@@ -1534,14 +1740,14 @@ def _start_background_process(argv, text):
     if os.name == "nt":
         kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
-        kw["start_new_session"] = True          # Ctrl+C in the shell must not kill it
+        kw["start_new_session"] = True  # Ctrl+C in the shell must not kill it
     try:
         proc = subprocess.Popen(argv, **kw)
     except FileNotFoundError:
-        print(f"{argv[0]}: command not found")
+        _err(f"{argv[0]}: command not found")
         return 127
     except PermissionError:
-        print(f"{argv[0]}: permission denied")
+        _err(f"{argv[0]}: permission denied")
         return 126
     job = _new_job(text, proc=proc)
     STATE.last_bg_pid = proc.pid
@@ -1555,6 +1761,7 @@ def _start_background_thread(fn, text):
             fn()
         except Exception as e:
             print(e)
+
     th = threading.Thread(target=work, daemon=True)
     job = _new_job(text, thread=th)
     print(f"[{job.id}] (thread)")
@@ -1586,7 +1793,7 @@ def bi_jobs(args):
         job = STATE.jobs[jid]
         mark = "+" if jid == max(STATE.jobs) else " "
         print(f"[{jid}]{mark}  {job.state():<10} {job.text}")
-    for jid in list(STATE.jobs):                 # finished jobs were just shown - forget them
+    for jid in list(STATE.jobs):  # finished jobs were just shown - forget them
         if STATE.jobs[jid].state() != "Running":
             del STATE.jobs[jid]
     return 0
@@ -1595,7 +1802,7 @@ def bi_jobs(args):
 def bi_fg(args):
     job = _find_job(args)
     if job is None:
-        print("fg: no such job")
+        _err("fg: no such job")
         return 1
     print(job.text.rstrip(" &"))
     rc = 0
@@ -1616,13 +1823,15 @@ def bi_fg(args):
 def bi_bg(args):
     job = _find_job(args)
     if job is None:
-        print("bg: no such job")
+        _err("bg: no such job")
         return 1
     if job.proc is not None and hasattr(signal, "SIGCONT"):
         try:
-            os.kill(job.proc.pid, signal.SIGCONT)      # resumes a job stopped with kill -STOP
+            os.kill(
+                job.proc.pid, signal.SIGCONT
+            )  # resumes a job stopped with kill -STOP
         except ProcessLookupError:
-            print("bg: job has already finished")
+            _err("bg: job has already finished")
             return 1
     print(f"[{job.id}]+ {job.text}")
     return 0
@@ -1638,14 +1847,14 @@ def _parse_signal(name):
 
 def bi_kill(args):
     if not args:
-        print("usage: kill [-SIGNAL] pid|%job ...")
+        _err("usage: kill [-SIGNAL] pid|%job ...")
         return 2
     sig, targets = 15, []
     for a in args:
         if a.startswith("-") and not targets:
             sig = _parse_signal(a[1:])
             if sig is None:
-                print(f"kill: invalid signal {a}")
+                _err(f"kill: invalid signal {a}")
                 return 2
         else:
             targets.append(a)
@@ -1655,10 +1864,10 @@ def bi_kill(args):
             if t.startswith("%"):
                 job = _find_job([t])
                 if job is None:
-                    print(f"kill: {t}: no such job")
+                    _err(f"kill: {t}: no such job")
                     status = 1
                 elif job.proc is None:
-                    print(f"kill: {t}: cannot kill a built-in job")
+                    _err(f"kill: {t}: cannot kill a built-in job")
                     status = 1
                 elif sig == 9:
                     job.proc.kill()
@@ -1669,13 +1878,13 @@ def bi_kill(args):
             elif t.isdigit():
                 os.kill(int(t), sig)
             else:
-                print(f"kill: {t}: arguments must be pids or %jobs")
+                _err(f"kill: {t}: arguments must be pids or %jobs")
                 status = 1
         except ProcessLookupError:
-            print(f"kill: ({t}) - no such process")
+            _err(f"kill: ({t}) - no such process")
             status = 1
         except PermissionError:
-            print(f"kill: ({t}) - permission denied")
+            _err(f"kill: ({t}) - permission denied")
             status = 1
     return status
 
@@ -1701,20 +1910,20 @@ def bi_cd(args):
     target = args[0] if args else "~"
     if target == "-":
         if not STATE.oldpwd:
-            print("cd: OLDPWD not set")
+            _err("cd: OLDPWD not set")
             return 1
         target = STATE.oldpwd
     before = os.getcwd()
     try:
         os.chdir(os.path.expanduser(target))
     except FileNotFoundError:
-        print(f"cd: {target}: No such directory")
+        _err(f"cd: {target}: No such directory")
         return 1
     except NotADirectoryError:
-        print(f"cd: {target}: Not a directory")
+        _err(f"cd: {target}: Not a directory")
         return 1
     except PermissionError:
-        print(f"cd: {target}: Permission denied")
+        _err(f"cd: {target}: Permission denied")
         return 1
     STATE.oldpwd = before
     if args and args[0] == "-":
@@ -1722,40 +1931,391 @@ def bi_cd(args):
     return 0
 
 
-def bi_ls(args):
-    flags = "".join(a[1:] for a in args if a.startswith("-") and len(a) > 1)
-    paths = [a for a in args if not (a.startswith("-") and len(a) > 1)] or ["."]
+# ---------------------------------------------------------------------
+#  7b. FLAG-AWARE FILE COMMANDS  (replace the old string-based versions)
+#      rm -rfiv   mkdir -pv   cp -rinv   mv -inv   touch -c   ls -alhRtr1
+#      tree -adL N   find -name/-iname/-type/-maxdepth   history N / -c
+# ---------------------------------------------------------------------
+def _confirm(question):
+    try:
+        return input(question).strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _refuse_path(p):
+    """rm must never delete '.', '..', a drive/filesystem root or the home folder."""
+    real = os.path.realpath(p)
+    root = os.path.abspath(os.sep)
+    return (
+        os.path.basename(p.rstrip("/\\")) in (".", "..")
+        or real == root
+        or os.path.splitdrive(real)[1] in ("", os.sep, "\\")
+        or real == os.path.realpath(os.path.expanduser("~"))
+    )
+
+
+def bi_rm(args):  # rm [-rRfiv] file ...
+    flags, paths = _parse(args)
+    force, rec = flags.get("f"), flags.get("r") or flags.get("R")
+    if not paths:
+        if force:
+            return 0
+        _err("rm: missing operand")
+        return 1
+    if len(paths) > 10 and not force and not flags.get("i"):
+        if not _confirm(f"Do you really want to delete {len(paths)} files ?(y/n) "):
+            return 1
     status = 0
-
-    def show(folder, name):
-        if "l" in flags:
-            full = os.path.join(folder, name)
-            try:
-                st = os.stat(full)
-            except OSError:
-                print(name)
-                return
-            kind = "d" if os.path.isdir(full) else "-"
-            when = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
-            print(f"{kind} {st.st_size:>10} {when} {name}")
-        else:
-            print(name)
-
-    for idx, p in enumerate(paths):
-        if os.path.isdir(p):
-            if len(paths) > 1:
-                print(("\n" if idx else "") + p + ":")
-            names = sorted(os.listdir(p), key=str.lower)
-            if "a" not in flags:
-                names = [n for n in names if not n.startswith(".")]
-            for n in names:
-                show(p, n)
-        elif os.path.exists(p):
-            show(os.path.dirname(p) or ".", os.path.basename(p))
-        else:
-            print(f"ls: {p}: No such file or directory")
+    for p in paths:
+        try:
+            if not os.path.lexists(p):
+                if not force:
+                    _err(f"rm: cannot remove '{p}': No such file or directory")
+                    status = 1
+                continue
+            is_dir = os.path.isdir(p) and not os.path.islink(p)
+            if is_dir and not rec:
+                _err(f"rm: cannot remove '{p}': Is a directory (use -r)")
+                status = 1
+                continue
+            if is_dir and _refuse_path(p):
+                _err(f"rm: refusing to remove '{p}'")
+                status = 1
+                continue
+            if flags.get("i") and not _confirm(f"rm: remove '{p}'? "):
+                continue
+            shutil.rmtree(p) if is_dir else os.remove(p)
+            if flags.get("v"):
+                print(f"removed '{p}'")
+        except PermissionError:
+            _err(f"rm: cannot remove '{p}': Permission denied")
+            status = 1
+        except OSError as e:
+            _err(f"rm: cannot remove '{p}': {e.strerror}")
             status = 1
     return status
+
+
+def bi_mkdir(args):  # mkdir [-pv] dir ...
+    flags, paths = _parse(args)
+    if not paths:
+        _err("mkdir: missing operand")
+        return 1
+    status = 0
+    for p in paths:
+        try:
+            if flags.get("p"):
+                os.makedirs(p, exist_ok=True)
+            else:
+                os.mkdir(p)
+            if flags.get("v"):
+                print(f"mkdir: created directory '{p}'")
+        except FileExistsError:
+            _err(f"mkdir: cannot create directory '{p}': File exists")
+            status = 1
+        except FileNotFoundError:
+            _err(
+                f"mkdir: cannot create directory '{p}': No such file or directory (use -p)"
+            )
+            status = 1
+        except PermissionError:
+            _err(f"mkdir: cannot create directory '{p}': Permission denied")
+            status = 1
+    return status
+
+
+def bi_touch(args):  # touch [-c] file ...
+    flags, paths = _parse(args)
+    if not paths:
+        _err("touch: missing file operand")
+        return 1
+    status = 0
+    for p in paths:
+        try:
+            if os.path.exists(p):
+                os.utime(p, None)  # update the modified time
+            elif not flags.get("c"):
+                open(p, "a").close()
+        except PermissionError:
+            _err(f"touch: cannot touch '{p}': Permission denied")
+            status = 1
+        except OSError as e:
+            _err(f"touch: cannot touch '{p}': {e.strerror}")
+            status = 1
+    return status
+
+
+def _dest_for(src, dest, dest_is_dir):
+    return (
+        os.path.join(dest, os.path.basename(src.rstrip("/\\"))) if dest_is_dir else dest
+    )
+
+
+def bi_cp(args):  # cp [-rRinv] src ... dest
+    flags, paths = _parse(args)
+    if len(paths) < 2:
+        _err("cp: missing destination operand")
+        return 1
+    *sources, dest = paths
+    dest_is_dir = os.path.isdir(dest)
+    if len(sources) > 1 and not dest_is_dir:
+        _err(f"cp: target '{dest}' is not a directory")
+        return 1
+    status = 0
+    for src in sources:
+        target = _dest_for(src, dest, dest_is_dir)
+        try:
+            if not os.path.exists(src):
+                _err(f"cp: cannot stat '{src}': No such file or directory")
+                status = 1
+                continue
+            if os.path.exists(target) and (
+                flags.get("n")
+                or (flags.get("i") and not _confirm(f"cp: overwrite '{target}'? "))
+            ):
+                continue
+            if os.path.isdir(src):
+                if not (flags.get("r") or flags.get("R")):
+                    _err(f"cp: -r not specified; omitting directory '{src}'")
+                    status = 1
+                    continue
+                if os.path.abspath(target).startswith(os.path.abspath(src) + os.sep):
+                    _err(f"cp: cannot copy a directory, '{src}', into itself")
+                    status = 1
+                    continue
+                shutil.copytree(src, target, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src, target)
+            if flags.get("v"):
+                print(f"'{src}' -> '{target}'")
+        except shutil.SameFileError:
+            _err(f"cp: '{src}' and '{target}' are the same file")
+            status = 1
+        except PermissionError:
+            _err(f"cp: cannot copy '{src}': Permission denied")
+            status = 1
+        except OSError as e:
+            _err(f"cp: {e}")
+            status = 1
+    return status
+
+
+def bi_mv(args):  # mv [-inv] src ... dest   (also renames: mv old new)
+    flags, paths = _parse(args)
+    if len(paths) < 2:
+        _err("mv: missing destination operand")
+        return 1
+    *sources, dest = paths
+    dest_is_dir = os.path.isdir(dest)
+    if len(sources) > 1 and not dest_is_dir:
+        _err(f"mv: target '{dest}' is not a directory")
+        return 1
+    status = 0
+    for src in sources:
+        target = _dest_for(src, dest, dest_is_dir)
+        try:
+            if not os.path.lexists(src):
+                _err(f"mv: cannot stat '{src}': No such file or directory")
+                status = 1
+                continue
+            if os.path.exists(target):
+                if flags.get("n") or (
+                    flags.get("i") and not _confirm(f"mv: overwrite '{target}'? ")
+                ):
+                    continue
+                if not os.path.isdir(target):
+                    os.remove(target)
+            shutil.move(src, target)
+            if flags.get("v"):
+                print(f"renamed '{src}' -> '{target}'")
+        except PermissionError:
+            _err(f"mv: cannot move '{src}': Permission denied")
+            status = 1
+        except (shutil.Error, OSError) as e:
+            _err(f"mv: cannot move '{src}': {e}")
+            status = 1
+    return status
+
+
+def _human(size):
+    for unit in ("B", "K", "M", "G"):
+        if size < 1024:
+            return f"{size:.0f}{unit}" if unit == "B" else f"{size:.1f}{unit}"
+        size /= 1024
+    return f"{size:.1f}T"
+
+
+def bi_ls(args):  # ls [-alhRtr1d] [path ...]
+    flags, paths = _parse(args)
+    paths = paths or ["."]
+    status = 0
+
+    def names_in(folder):
+        names = os.listdir(folder)
+        if not flags.get("a"):
+            names = [n for n in names if not n.startswith(".")]
+        if flags.get("t"):
+            names.sort(
+                key=lambda n: os.path.getmtime(os.path.join(folder, n)), reverse=True
+            )
+        else:
+            names.sort(key=str.lower)
+        if flags.get("r"):
+            names.reverse()
+        return names
+
+    def line(folder, name):
+        if not flags.get("l"):
+            return name
+        full = os.path.join(folder, name)
+        try:
+            st = os.stat(full)
+        except OSError:
+            return name
+        kind = "d" if os.path.isdir(full) else "-"
+        size = _human(st.st_size) if flags.get("h") else str(st.st_size)
+        when = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+        return f"{kind} {size:>10} {when} {name}"
+
+    def show_dir(folder, header):
+        if header:
+            print(f"{folder}:")
+        try:
+            names = names_in(folder)
+        except OSError as e:
+            _err(f"ls: {folder}: {e.strerror}")
+            return 1
+        for n in names:
+            print(line(folder, n))
+        rc = 0
+        if flags.get("R"):
+            for n in names:
+                sub = os.path.join(folder, n)
+                if os.path.isdir(sub) and not os.path.islink(sub):
+                    print()
+                    rc |= show_dir(sub, True)
+        return rc
+
+    header = len(paths) > 1 or bool(flags.get("R"))
+    for idx, p in enumerate(paths):
+        if os.path.isdir(p) and not flags.get("d"):
+            if idx:
+                print()
+            status |= show_dir(p, header)
+        elif os.path.exists(p):
+            print(line(os.path.dirname(p) or ".", os.path.basename(p)))
+        else:
+            _err(f"ls: {p}: No such file or directory")
+            status = 1
+    return status
+
+
+def bi_tree(args):  # tree [-a] [-d] [-L depth] [path]
+    flags, paths = _parse(args, "L")
+    root = paths[0] if paths else "."
+    max_depth = int(flags["L"]) if "L" in flags else None
+    if not os.path.isdir(root):
+        _err(f"tree: {root}: No such directory")
+        return 1
+    counts = [0, 0]  # dirs, files
+
+    def walk(folder, prefix, depth):
+        try:
+            names = sorted(os.listdir(folder), key=str.lower)
+        except OSError as e:
+            print(f"{prefix}[{e.strerror}]")
+            return
+        if not flags.get("a"):
+            names = [n for n in names if not n.startswith(".")]
+        if flags.get("d"):
+            names = [n for n in names if os.path.isdir(os.path.join(folder, n))]
+        for i, n in enumerate(names):
+            last = i == len(names) - 1
+            full = os.path.join(folder, n)
+            is_dir = os.path.isdir(full)
+            print(prefix + ("|_____" if last else "|-----") + n)
+            counts[0 if is_dir else 1] += 1
+            if (
+                is_dir
+                and not os.path.islink(full)
+                and (max_depth is None or depth < max_depth)
+            ):
+                walk(full, prefix + ("        " if last else "|       "), depth + 1)
+
+    print(root)
+    walk(root, "", 1)
+    print(f"\n{counts[0]} directories, {counts[1]} files")
+    return 0
+
+
+def bi_find(args):  # find [path] [-name G] [-iname G] [-type f|d] [-maxdepth N]
+    name = iname = kind = maxdepth = None  # old style still works:  find NAME [folder]
+    positional, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-name", "-iname", "-type", "-maxdepth") and i + 1 < len(args):
+            val = args[i + 1]
+            if a == "-name":
+                name = val
+            elif a == "-iname":
+                iname = val
+            elif a == "-type":
+                kind = val
+            else:
+                maxdepth = int(val)
+            i += 2
+        else:
+            positional.append(a)
+            i += 1
+    if (
+        name is None
+        and iname is None
+        and kind is None
+        and maxdepth is None
+        and positional
+    ):
+        name = positional[0]
+        start = positional[1] if len(positional) > 1 else "."
+    else:
+        start = positional[0] if positional else "."
+    if not os.path.isdir(start):
+        _err(f"find: {start}: No such directory")
+        return 1
+    found = False
+    base_depth = start.rstrip("/\\").count(os.sep)
+    for root, dirs, files in os.walk(start):
+        depth = root.rstrip("/\\").count(os.sep) - base_depth + 1
+        if maxdepth is not None and depth > maxdepth:
+            dirs[:] = []
+            continue
+        entries = []
+        if kind in (None, "d"):
+            entries += dirs
+        if kind in (None, "f"):
+            entries += files
+        for n in entries:
+            ok = (name is None or fnmatch.fnmatchcase(n, name)) and (
+                iname is None or fnmatch.fnmatch(n.lower(), iname.lower())
+            )
+            if ok:
+                print(os.path.join(root, n))
+                found = True
+    if not found:
+        _err("File not found")
+        return 1
+    return 0
+
+
+def bi_history(args):  # history [N] | history -c
+    if args and args[0] == "-c":
+        cmd_list.clear()
+        return 0
+    n = int(args[0]) if args and args[0].isdigit() else len(cmd_list)
+    start = max(len(cmd_list) - n, 0)
+    for i, text in enumerate(cmd_list[start:], start=start + 1):
+        print(f"{i:>5}  {text}")
+    return 0
 
 
 def bi_true(args):
@@ -1775,11 +2335,17 @@ def _test(args):
         return 0 if args[0] != "" else 1
     if len(args) == 2:
         op, a = args
-        checks = {"-e": os.path.exists, "-f": os.path.isfile, "-d": os.path.isdir,
-                  "-r": lambda p: os.access(p, os.R_OK), "-w": lambda p: os.access(p, os.W_OK),
-                  "-x": lambda p: os.access(p, os.X_OK),
-                  "-s": lambda p: os.path.exists(p) and os.path.getsize(p) > 0,
-                  "-z": lambda s: s == "", "-n": lambda s: s != ""}
+        checks = {
+            "-e": os.path.exists,
+            "-f": os.path.isfile,
+            "-d": os.path.isdir,
+            "-r": lambda p: os.access(p, os.R_OK),
+            "-w": lambda p: os.access(p, os.W_OK),
+            "-x": lambda p: os.access(p, os.X_OK),
+            "-s": lambda p: os.path.exists(p) and os.path.getsize(p) > 0,
+            "-z": lambda s: s == "",
+            "-n": lambda s: s != "",
+        }
         if op in checks:
             return 0 if checks[op](a) else 1
     if len(args) == 3:
@@ -1788,11 +2354,17 @@ def _test(args):
             return 0 if a == b else 1
         if op == "!=":
             return 0 if a != b else 1
-        nums = {"-eq": lambda x, y: x == y, "-ne": lambda x, y: x != y, "-lt": lambda x, y: x < y,
-                "-gt": lambda x, y: x > y, "-le": lambda x, y: x <= y, "-ge": lambda x, y: x >= y}
+        nums = {
+            "-eq": lambda x, y: x == y,
+            "-ne": lambda x, y: x != y,
+            "-lt": lambda x, y: x < y,
+            "-gt": lambda x, y: x > y,
+            "-le": lambda x, y: x <= y,
+            "-ge": lambda x, y: x >= y,
+        }
         if op in nums:
             return 0 if nums[op](int(a), int(b)) else 1
-    print("test: bad expression")
+    _err("test: bad expression")
     return 2
 
 
@@ -1802,7 +2374,7 @@ def bi_test(args):
 
 def bi_bracket(args):
     if not args or args[-1] != "]":
-        print("[: missing ']'")
+        _err("[: missing ']'")
         return 2
     return _test(args[:-1])
 
@@ -1820,7 +2392,7 @@ def bi_alias(args):
         elif a in STATE.aliases:
             print(f"alias {a}='{STATE.aliases[a]}'")
         else:
-            print(f"alias: {a}: not found")
+            _err(f"alias: {a}: not found")
             status = 1
     return status
 
@@ -1832,7 +2404,7 @@ def bi_unalias(args):
     status = 0
     for a in args:
         if STATE.aliases.pop(a, None) is None:
-            print(f"unalias: {a}: not found")
+            _err(f"unalias: {a}: not found")
             status = 1
     return status
 
@@ -1868,7 +2440,7 @@ def bi_sleep(args):
     try:
         time.sleep(float(args[0]))
     except (IndexError, ValueError):
-        print("usage: sleep SECONDS")
+        _err("usage: sleep SECONDS")
         return 1
     except KeyboardInterrupt:
         print()
@@ -1878,13 +2450,13 @@ def bi_sleep(args):
 
 def bi_source(args):
     if not args:
-        print("usage: source FILE [args]")
+        _err("usage: source FILE [args]")
         return 2
     try:
         with open(args[0], "r") as f:
             code = f.read()
     except OSError as e:
-        print(f"source: {args[0]}: {e.strerror}")
+        _err(f"source: {args[0]}: {e.strerror}")
         return 1
     STATE.frames.append(list(args[1:]))
     try:
@@ -1894,13 +2466,37 @@ def bi_source(args):
 
 
 SHELL_BUILTINS = {
-    "echo": bi_echo, "cd": bi_cd, "ls": bi_ls, "true": bi_true, "false": bi_false,
-    "test": bi_test, "[": bi_bracket, "alias": bi_alias, "unalias": bi_unalias,
-    "export": bi_export, "return": bi_return, "break": bi_break, "continue": bi_continue,
-    "jobs": bi_jobs, "fg": bi_fg, "bg": bi_bg, "kill": bi_kill,
-    "source": bi_source, ".": bi_source,
+    "echo": bi_echo,
+    "cd": bi_cd,
+    "ls": bi_ls,
+    "true": bi_true,
+    "false": bi_false,
+    "test": bi_test,
+    "[": bi_bracket,
+    "alias": bi_alias,
+    "unalias": bi_unalias,
+    "export": bi_export,
+    "return": bi_return,
+    "break": bi_break,
+    "continue": bi_continue,
+    "jobs": bi_jobs,
+    "fg": bi_fg,
+    "bg": bi_bg,
+    "kill": bi_kill,
+    "source": bi_source,
+    ".": bi_source,
+    "rm": bi_rm,
+    "mkdir": bi_mkdir,
+    "touch": bi_touch,
+    "cp": bi_cp,
+    "mv": bi_mv,
+    "tree": bi_tree,
+    "find": bi_find,
+    "history": bi_history,
 }
-if shutil.which("sleep") is None:         # Windows has no sleep; elsewhere the real one is killable as a job
+if (
+    shutil.which("sleep") is None
+):  # Windows has no sleep; elsewhere the real one is killable as a job
     SHELL_BUILTINS["sleep"] = bi_sleep
 
 
@@ -1914,7 +2510,9 @@ def _path_commands():
     global _EXEC_CACHE
     if _EXEC_CACHE is None:
         names = {}
-        exts = tuple(e.lower() for e in os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(";"))
+        exts = tuple(
+            e.lower() for e in os.environ.get("PATHEXT", ".EXE;.BAT;.CMD").split(";")
+        )
         for folder in os.environ.get("PATH", "").split(os.pathsep):
             try:
                 entries = os.listdir(folder)
@@ -1934,7 +2532,12 @@ def _path_commands():
 
 
 def _builtin_names():
-    names = list(SHELL_BUILTINS) + list(STATE.legacy) + list(STATE.functions) + list(STATE.aliases)
+    names = (
+        list(SHELL_BUILTINS)
+        + list(STATE.legacy)
+        + list(STATE.functions)
+        + list(STATE.aliases)
+    )
     return names + [k for k in KEYWORDS if k not in ("{", "}")]
 
 
@@ -1944,7 +2547,7 @@ def _complete_path(text):
     expanded = os.path.expanduser(text)
     dirname, base = os.path.split(expanded)
     folder = dirname or "."
-    prefix = text[:len(text) - len(base)]
+    prefix = text[: len(text) - len(base)]
     try:
         entries = sorted(os.listdir(folder))
     except OSError:
@@ -1973,7 +2576,8 @@ def _is_first_word(prefix):
     return not last.strip()
 
 
-_HL = re.compile(r"""
+_HL = re.compile(
+    r"""
     (?P<comment>(?<!\S)\#.*)
   | (?P<ws>\s+)
   | (?P<str>'[^']*'?|"(?:\\.|[^"\\])*"?)
@@ -1981,7 +2585,9 @@ _HL = re.compile(r"""
   | (?P<op>&&|\|\||>>|[;|&<>])
   | (?P<word>[^\s;|&<>'"$#]+)
   | (?P<other>.)
-""", re.X | re.S)
+""",
+    re.X | re.S,
+)
 
 
 def highlight_fragments(line):
@@ -2003,15 +2609,28 @@ def highlight_fragments(line):
         elif kind == "word":
             if expect_cmd and text in KEYWORDS:
                 style = "fg:ansimagenta bold"
-                keep_cmd = text in ("if", "then", "elif", "else", "do", "while", "until", "{")
-            elif expect_cmd and _ASSIGN.fullmatch(text):          # FOO=1 cmd  -> cmd is still the command
+                keep_cmd = text in (
+                    "if",
+                    "then",
+                    "elif",
+                    "else",
+                    "do",
+                    "while",
+                    "until",
+                    "{",
+                )
+            elif expect_cmd and _ASSIGN.fullmatch(
+                text
+            ):  # FOO=1 cmd  -> cmd is still the command
                 style, keep_cmd = "fg:ansicyan", True
             elif expect_cmd:
                 known = text in _builtin_names() or shutil.which(text) is not None
                 style = "fg:ansigreen bold" if known else "fg:ansired"
             elif text.startswith("-"):
                 style = "fg:ansibrightblack"
-            elif "/" in text or "\\" in text or os.path.exists(os.path.expanduser(text)):
+            elif (
+                "/" in text or "\\" in text or os.path.exists(os.path.expanduser(text))
+            ):
                 style = "fg:ansiblue"
             else:
                 style = ""
@@ -2037,7 +2656,7 @@ def get_line_reader():
         def get_completions(self, document, complete_event):
             before = document.text_before_cursor
             word = re.search(r"[^\s;|&<>]*$", before).group()
-            first = _is_first_word(before[:len(before) - len(word)])
+            first = _is_first_word(before[: len(before) - len(word)])
             for m in complete(word, first):
                 yield Completion(m, start_position=-len(word))
 
@@ -2046,19 +2665,21 @@ def get_line_reader():
             lines = document.lines
             return lambda i: highlight_fragments(lines[i])
 
-    session = PromptSession(completer=_Completer(), lexer=_Lexer(), complete_while_typing=False)
+    session = PromptSession(
+        completer=_Completer(), lexer=_Lexer(), complete_while_typing=False
+    )
     return lambda prompt: session.prompt(ANSI(prompt))
 
 
 def _readline_reader():
     try:
         import readline
-    except ImportError:                       # Windows: pip install pyreadline3
+    except ImportError:  # Windows: pip install pyreadline3
         return input
 
     def completer(text, state):
         if state == 0:
-            before = readline.get_line_buffer()[:readline.get_begidx()]
+            before = readline.get_line_buffer()[: readline.get_begidx()]
             completer.matches = complete(text, _is_first_word(before))
         return completer.matches[state] if state < len(completer.matches) else None
 
